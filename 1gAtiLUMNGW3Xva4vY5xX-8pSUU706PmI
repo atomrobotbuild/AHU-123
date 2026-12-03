@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AHU 1일 점검</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1d2330;--sub:#6b7385;--ln:#dde1e8;--ac:#1f6feb;--ok:#1a9d5a;--ng:#d93636}
+@media(prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1c2029;--tx:#e8ebf1;--sub:#8e97aa;--ln:#2d3340;--ac:#5b9bff;--ok:#38c07a;--ng:#ff6b6b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 -apple-system,"Noto Sans KR",sans-serif;padding-bottom:70px}
+header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--ln);padding:10px 12px;z-index:5}
+.row{display:flex;gap:8px;align-items:center}
+input,button,select,textarea{font:inherit;color:var(--tx)}
+input[type=date],select{background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:7px}
+.tabs{display:flex;gap:6px;margin-top:8px}
+.tabs button{flex:1;padding:9px;border:1px solid var(--ln);background:var(--bg);border-radius:8px;font-weight:600}
+.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.sum{font-size:13px;color:var(--sub);margin-top:6px}
+main{padding:10px 12px}
+h3{margin:16px 2px 6px;font-size:14px;color:var(--sub)}
+.it{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:10px;margin-bottom:8px}
+.it.ng{border-color:var(--ng)}
+.t{font-weight:600;margin-bottom:6px}
+.st button{flex:1;padding:9px;border-radius:8px;border:1px solid var(--ln);background:var(--bg);font-weight:600}
+.st button.ok.on{background:var(--ok);color:#fff;border-color:var(--ok)}
+.st button.ng.on{background:var(--ng);color:#fff;border-color:var(--ng)}
+.v{width:90px;padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}
+.n{width:100%;margin-top:6px;padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}
+.cam{padding:9px 12px;border:1px dashed var(--ac);color:var(--ac);border-radius:8px;background:none;font-weight:600}
+.th{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.th div{position:relative}.th img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--ln)}
+.th b{position:absolute;top:-6px;right:-6px;background:var(--ng);color:#fff;border-radius:50%;width:22px;height:22px;text-align:center;line-height:22px;font-size:13px}
+.rc{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.bar{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--ln);padding:8px 12px;display:flex;gap:8px}
+.bar button{flex:1;padding:11px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);font-weight:600}
+.bar .pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+.sm{padding:6px 10px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}
+</style></head><body>
+<header>
+ <div class="row"><input type="date" id="dt"><select id="ahu"><option>AHU-01</option><option selected>AHU-02</option><option>AHU-03</option></select><span id="sv" class="sum" style="margin-left:auto"></span></div>
+ <div class="tabs"><button id="t1" class="on">점검</button><button id="t2">기록</button></div>
+ <div class="sum" id="sm"></div>
+</header>
+<main id="m"></main>
+<div class="bar" id="bar">
+ <button id="bRep" class="pri">보고 복사</button><button id="bRst">초기화</button>
+</div>
+<input type="file" id="fi" accept="image/*" capture="environment" hidden>
+<script>
+const G=[["팬·모터",[["sf","급기팬 운전·소음·진동"],["rf","환기팬 운전·소음·진동"],["hz","인버터 패널 주파수","Hz",1],["amp","인버터 전류","A"]]],
+["필터",[["dp","필터 차압게이지","mmAq",1],["flt","필터 오염·막힘 육안"]]],
+["코일·밸브",[["cv","냉온수 밸브 개도","%"],["sat","급기 온도","℃"],["mat","혼합공기 온도(동파 확인)","℃"],["coil","코일 동파·누수"]]],
+["댐퍼·전열",[["oa","외기·배기 댐퍼 개폐"],["ba","혼합(B.A) 댐퍼 개폐"],["wh","전열교환기 회전·구동"]]],
+["기타",[["dr","드레인팬·U-트랩 물/누수"],["hu","가습기 급수·상태"],["dc","점검문·패킹·보온"],["al","알람 발생 여부"]]]];
+const ALL=G.flatMap(g=>g[1]);
+const $=s=>document.querySelector(s);
+let all={},rec,view="chk",cache={},db,mem={},cur;
+try{all=JSON.parse(localStorage.getItem("ahu_rec")||"{}")}catch(e){}
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const key=()=>$("#dt").value+"_"+$("#ahu").value;
+function save(){all[key()]=rec;try{localStorage.setItem("ahu_rec",JSON.stringify(all));$("#sv").textContent="저장됨"}catch(e){$("#sv").textContent="저장 실패"}}
+// 사진 저장소(IndexedDB, 실패 시 메모리)
+function openDB(){return new Promise(r=>{try{const q=indexedDB.open("ahu",1);q.onupgradeneeded=()=>q.result.createObjectStore("p");q.onsuccess=()=>{db=q.result;r()};q.onerror=()=>r()}catch(e){r()}})}
+function putP(id,d){cache[id]=d;return new Promise(r=>{if(!db){mem[id]=d;return r()}try{const t=db.transaction("p","readwrite");t.objectStore("p").put(d,id);t.oncomplete=r;t.onerror=r}catch(e){mem[id]=d;r()}})}
+function getP(id){return new Promise(r=>{if(!db)return r(mem[id]);try{const q=db.transaction("p").objectStore("p").get(id);q.onsuccess=()=>r(q.result);q.onerror=()=>r()}catch(e){r()}})}
+function delP(id){delete cache[id];try{db&&db.transaction("p","readwrite").objectStore("p").delete(id)}catch(e){}}
+async function loadRec(){
+ rec=all[key()]||{items:{}};
+ for(const id in rec.items)for(const p of rec.items[id].p||[])if(!cache[p]){const d=await getP(p);if(d)cache[p]=d}
+ render()}
+const it=id=>rec.items[id]||(rec.items[id]={s:"",v:"",n:"",p:[]});
+function stat(){let d=0,ng=0;ALL.forEach(([id])=>{const x=rec.items[id];if(x&&x.s){d++;if(x.s=="ng")ng++}});return[d,ng]}
+function render(){
+ const[d,ng]=stat();$("#sm").textContent="진행 "+d+"/"+ALL.length+" · 이상 "+ng+"건";
+ $("#bar").style.display=view=="chk"?"flex":"none";
+ if(view=="his")return hist();
+ let h="";
+ G.forEach(([g,list])=>{h+="<h3>"+g+"</h3>";list.forEach(([id,t,u,rq])=>{
+  const x=it(id);
+  h+='<div class="it '+(x.s=="ng"?"ng":"")+'" data-id="'+id+'"><div class="t">'+t+(rq?' <span style="color:var(--ac);font-size:12px">📷 권장</span>':"")+'</div>'+
+  '<div class="row st"><button class="ok '+(x.s=="ok"?"on":"")+'" data-a="ok">정상</button><button class="ng '+(x.s=="ng"?"on":"")+'" data-a="ng">이상</button></div>'+
+  '<div class="row" style="margin-top:6px">'+(u?'<input class="v" type="number" inputmode="decimal" placeholder="값" value="'+x.v+'" data-a="v"> <span>'+u+'</span>':"")+'<button class="cam" data-a="cam" style="margin-left:auto">📷 촬영</button></div>'+
+  '<div class="th">'+(x.p||[]).map(p=>'<div><img src="'+(cache[p]||"")+'"><b data-a="del" data-p="'+p+'">×</b></div>').join("")+"</div>"+
+  (x.s=="ng"||x.n?'<input class="n" placeholder="메모 (이상 내용)" value="'+x.n.replace(/"/g,"&quot;")+'" data-a="n">':"")+"</div>"})});
+ $("#m").innerHTML=h}
+function hist(){
+ const ks=Object.keys(all).sort().reverse();
+ let h='<div class="row" style="margin-bottom:8px"><button class="sm" id="bx">백업 저장</button><button class="sm" id="bi">백업 불러오기</button></div>';
+ if(!ks.length)h+="<p class='sum'>저장된 기록이 없습니다.</p>";
+ ks.forEach(k=>{const r=all[k];let d=0,ng=0;for(const i in r.items){const s=r.items[i].s;if(s){d++;if(s=="ng")ng++}}
+  h+='<div class="rc"><div><b>'+k.replace("_"," · ")+'</b><div class="sum">점검 '+d+" · 이상 "+ng+'</div></div><div class="row"><button class="sm" data-open="'+k+'">열기</button><button class="sm" data-rm="'+k+'">삭제</button></div></div>'});
+ $("#m").innerHTML=h;
+ $("#bx").onclick=backup;$("#bi").onclick=()=>{const f=document.createElement("input");f.type="file";f.accept=".json";f.onchange=restore;f.click()}}
+async function backup(){
+ const ph={};for(const k in all)for(const i in all[k].items)for(const p of all[k].items[i].p||[]){const d=cache[p]||await getP(p);if(d)ph[p]=d}
+ const b=new Blob([JSON.stringify({all,ph})],{type:"application/json"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="ahu_backup_"+today()+".json";a.click()}
+function restore(e){
+ const f=e.target.files[0];if(!f)return;const r=new FileReader();
+ r.onload=async()=>{try{const j=JSON.parse(r.result);Object.assign(all,j.all);for(const p in j.ph)await putP(p,j.ph[p]);localStorage.setItem("ahu_rec",JSON.stringify(all));alert("불러오기 완료");hist()}catch(x){alert("파일을 읽을 수 없습니다")}};
+ r.readAsText(f)}
+function resize(file){return new Promise(res=>{const im=new Image(),u=URL.createObjectURL(file);im.onload=()=>{const s=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*s;c.height=im.height*s;c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL("image/jpeg",.7))};im.src=u})}
+$("#fi").onchange=async e=>{
+ const f=e.target.files[0];e.target.value="";if(!f||!cur)return;
+ const d=await resize(f),id=key()+"_"+cur+"_"+Date.now();
+ await putP(id,d);const x=it(cur);x.p.push(id);save();render()};
+$("#m").addEventListener("click",e=>{
+ const a=e.target.dataset.a,c=e.target.closest(".it");
+ if(e.target.dataset.open){const[dd,aa]=e.target.dataset.open.split("_");$("#dt").value=dd;$("#ahu").value=aa;view="chk";tabs();return loadRec()}
+ if(e.target.dataset.rm){if(confirm("이 기록을 삭제할까요?")){const r=all[e.target.dataset.rm];for(const i in r.items)(r.items[i].p||[]).forEach(delP);delete all[e.target.dataset.rm];try{localStorage.setItem("ahu_rec",JSON.stringify(all))}catch(x){}hist()}return}
+ if(!a||!c)return;const id=c.dataset.id,x=it(id);
+ if(a=="ok"||a=="ng"){x.s=x.s==a?"":a;save();render()}
+ else if(a=="cam"){cur=id;$("#fi").click()}
+ else if(a=="del"){if(confirm("사진을 삭제할까요?")){x.p=x.p.filter(p=>p!=e.target.dataset.p);delP(e.target.dataset.p);save();render()}}});
+$("#m").addEventListener("input",e=>{const a=e.target.dataset.a,c=e.target.closest(".it");if(!c)return;const x=it(c.dataset.id);if(a=="v"){x.v=e.target.value;if(!x.s)x.s="ok"}if(a=="n")x.n=e.target.value;save()});
+function tabs(){$("#t1").className=view=="chk"?"on":"";$("#t2").className=view=="his"?"on":""}
+$("#t1").onclick=()=>{view="chk";tabs();loadRec()};
+$("#t2").onclick=()=>{view="his";tabs();render()};
+$("#dt").onchange=$("#ahu").onchange=()=>loadRec();
+$("#bRst").onclick=()=>{if(confirm("오늘 이 AHU의 입력을 모두 지울까요?")){for(const i in rec.items)(rec.items[i].p||[]).forEach(delP);rec={items:{}};save();render()}};
+$("#bRep").onclick=()=>{
+ const ng=[],val=[];ALL.forEach(([id,t,u])=>{const x=rec.items[id];if(!x)return;if(x.s=="ng")ng.push("- "+t+(x.n?": "+x.n:""));if(x.v)val.push(t+" "+x.v+(u||""))});
+ const[d]=stat();
+ const tx=$("#ahu").value+" 일일점검 "+$("#dt").value+"\n점검 "+d+"/"+ALL.length+" · 이상 "+ng.length+"건\n"+(ng.length?ng.join("\n")+"\n":"")+(val.length?"[수치] "+val.join(", "):"");
+ (navigator.clipboard?navigator.clipboard.writeText(tx):Promise.reject()).then(()=>alert("복사됨\n\n"+tx),()=>prompt("복사하세요",tx))};
+$("#dt").value=today();
+openDB().then(loadRec);
+</script></body></html>
